@@ -1,3 +1,4 @@
+import { translateRun } from "./translate";
 import { editPage, type Command } from "./content";
 
 const source = document.querySelector<HTMLSelectElement>("#source")!;
@@ -60,12 +61,17 @@ async function run(undo: boolean) {
   const translator = await Translator.create(options);
   try {
     const cache = new Map<string, string>();
-    const translations: string[] = [];
-    for (const text of page.texts) {
-      status.textContent = `번역 중 ${translations.length + 1} / ${page.texts.length} · 창을 열어 두세요.`;
+    const translations: string[][] = [];
+    async function translateText(text: string) {
       const result = cache.get(text) ?? (await translator.translate(text));
       cache.set(text, result);
-      translations.push(result);
+      return result;
+    }
+    for (const text of page.texts) {
+      status.textContent = `번역 중 ${translations.length + 1} / ${page.texts.length} · 창을 열어 두세요.`;
+      translations.push(
+        await translateRun(text, options.sourceLanguage, translateText),
+      );
     }
     const result = await send({ action: "apply", id, translations });
     return result.status === "done"
