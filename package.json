@@ -1,0 +1,21 @@
+{
+  "name": "yeokja-browser-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "npm run check && esbuild src/popup.ts --bundle --outdir=dist --target=chrome138 && cp public/* dist/",
+    "test": "npm run build && playwright test",
+    "demo": "python3 -m http.server 4173 --bind 127.0.0.1 --directory fixtures"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/chrome": "^0.3.10",
+    "@types/dom-chromium-ai": "^0.0.18",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
+  }
+}

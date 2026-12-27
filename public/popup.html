@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" />
+  <title>역자</title>
+  <style>
+    body {
+      width: 300px;
+      margin: 0;
+      padding: 20px;
+      font: 14px/1.5 system-ui;
+      color: #172f38;
+    }
+    h1 {
+      margin: 0 0 16px;
+      font-size: 21px;
+    }
+    small {
+      font-size: 12px;
+      color: #506672;
+    }
+    section {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    button,
+    select {
+      padding: 10px;
+      font: inherit;
+      color: inherit;
+      border: 1px solid #cbd6dc;
+      border-radius: 8px;
+      background: white;
+      flex: 1;
+      cursor: pointer;
+    }
+    #translate {
+      background: #096558;
+      border-color: #096558;
+      color: white;
+      font-weight: bold;
+      flex: 2;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    p {
+      min-height: 42px;
+      color: #48606c;
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <h1>역자 <small>Chrome 내장 번역</small></h1>
+  <section>
+    <select id="source" aria-label="원문 언어"></select>
+    →
+    <select id="target" aria-label="번역 언어"></select>
+  </section>
+  <p role="status">
+    코드와 단축키는 원문으로 유지합니다. 번역이 끝날 때까지 이 창을 열어 두세요.
+  </p>
+  <section>
+    <button id="translate">페이지 번역</button
+    ><button id="restore">원문 복원</button>
+  </section>
+  <script src="popup.js"></script>
+</html>
