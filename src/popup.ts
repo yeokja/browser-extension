@@ -1,3 +1,9 @@
+import {
+  activeTerms,
+  GlossaryTranslationProvider,
+  languages,
+  loadSettings,
+} from "./glossary";
 import { translatePage } from "./translate";
 import { BrowserTranslationProvider } from "./browser-provider";
 import { editPage, type Command } from "./content";
@@ -7,15 +13,7 @@ const target = document.querySelector<HTMLSelectElement>("#target")!;
 const translate = document.querySelector<HTMLButtonElement>("#translate")!;
 const restore = document.querySelector<HTMLButtonElement>("#restore")!;
 const status = document.querySelector("p")!;
-for (const [code, label] of Object.entries({
-  en: "영어",
-  ko: "한국어",
-  ja: "일본어",
-  zh: "중국어",
-  fr: "프랑스어",
-  de: "독일어",
-  es: "스페인어",
-})) {
+for (const [code, label] of Object.entries(languages)) {
   source.add(new Option(label, code));
   target.add(new Option(label, code));
 }
@@ -50,6 +48,13 @@ async function run(undo: boolean) {
   const page = await send({ action: "scan", id });
   if (page.status !== "ready") return "다시 번역하려면 원문을 먼저 복원하세요.";
   if (!page.texts.length) return "번역할 텍스트가 없습니다.";
+  const settings = await loadSettings();
+  const terms = activeTerms(
+    settings,
+    new URL(tab?.url ?? "about:blank").hostname,
+    options.sourceLanguage,
+    options.targetLanguage,
+  );
   const provider = await BrowserTranslationProvider.create(
     options,
     (downloading) => {
@@ -59,7 +64,7 @@ async function run(undo: boolean) {
     },
   );
   const translations = await translatePage(
-    provider,
+    terms.length ? new GlossaryTranslationProvider(provider, terms) : provider,
     page.texts,
     options.sourceLanguage,
     (current, total) => {
@@ -86,3 +91,7 @@ async function execute(undo: boolean) {
 }
 translate.onclick = () => execute(false);
 restore.onclick = () => execute(true);
+
+document
+  .querySelector("#options")!
+  .addEventListener("click", () => chrome.runtime.openOptionsPage());

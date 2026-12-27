@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
-    "build": "npm run check && esbuild src/popup.ts --bundle --outdir=dist --target=chrome138 && cp public/* dist/",
-    "test": "npm run build && playwright test tests/extension.spec.ts tests/provider.spec.ts",
+    "build": "npm run check && esbuild src/popup.ts src/background.ts src/options.ts --bundle --outdir=dist --target=chrome138 && cp public/* dist/",
+    "test": "npm run build && playwright test tests/extension.spec.ts tests/provider.spec.ts tests/glossary.spec.ts",
     "demo": "python3 -m http.server 4173 --bind 127.0.0.1 --directory fixtures",
     "test:chrome": "npm run build && playwright test tests/chrome.spec.ts"
   },

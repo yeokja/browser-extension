@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>용어집 관리 · 역자</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <header>
+      <div><b>역자</b> <span> / &nbsp; 확장 프로그램 설정</span></div>
+    </header>
+    <main>
+      <h1>용어집 관리</h1>
+      <p>
+        저장한 설정은 다음 번역부터 적용됩니다. 이미 번역한 페이지는 원문 복원
+        후 다시 번역하세요.
+      </p>
+      <h2>기본 용어집 <small>영어 → 한국어</small></h2>
+      <div id="packs"></div>
+      <section class="heading">
+        <h2>내 용어집 <small id="count"></small></h2>
+        <div>
+          <button id="import">JSON 가져오기</button>
+          <input type="file" accept=".json" id="file" hidden /><button
+            id="export"
+          >
+            내보내기
+          </button>
+        </div>
+      </section>
+      <p>
+        같은 원문은 내 용어가 우선합니다. 도메인을 비우면 모든 사이트에서
+        사용합니다.
+      </p>
+      <form>
+        <fieldset disabled>
+          <div class="grid">
+            <label
+              >원문<input
+                id="source"
+                required
+                maxlength="200"
+                placeholder="Portability"
+            /></label>
+            <label
+              >번역어<input
+                id="target"
+                required
+                maxlength="200"
+                placeholder="이식성"
+            /></label>
+            <label
+              >도메인 <small>선택</small
+              ><input id="domain" placeholder="예) nix.dev"
+            /></label>
+          </div>
+          <div class="actions">
+            <div>
+              <select id="from" aria-label="원문 언어"></select>
+              →
+              <select id="to" aria-label="번역 언어"></select>
+            </div>
+            <label><input id="preserve" type="checkbox" /> 원문 유지</label>
+            <label
+              ><input id="sensitive" type="checkbox" /> 대소문자 구분</label
+            >
+            <div class="right">
+              <button type="button" id="cancel" hidden>취소</button>
+              <button class="primary" id="save">용어 추가</button>
+            </div>
+          </div>
+        </fieldset>
+      </form>
+      <div role="status" id="notice"></div>
+      <input
+        type="search"
+        placeholder="원문, 번역어, 도메인 검색"
+        aria-label="내 용어 검색"
+        id="search"
+      />
+      <div id="list"></div>
+      <footer>
+        이 브라우저에만 저장됩니다. JSON에는 개인 용어와 기본 용어집 사용 설정이
+        포함됩니다.
+      </footer>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

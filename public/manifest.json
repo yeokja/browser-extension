@@ -4,6 +4,13 @@
   "version": "0.1.0",
   "minimum_chrome_version": "138",
   "description": "Chrome 내장 번역기로 코드와 서식을 유지하며 웹 문서를 번역합니다.",
-  "permissions": ["activeTab", "scripting"],
-  "action": { "default_popup": "popup.html", "default_title": "역자로 번역" }
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "역자로 번역"
+  },
+  "options_page": "options.html",
+  "background": {
+    "service_worker": "background.js"
+  }
 }

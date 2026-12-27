@@ -2,7 +2,9 @@ import { chromium, type TestInfo } from "@playwright/test";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 
 export async function launchExtension(info: TestInfo, native = false) {
-  const dir = info.outputPath("extension");
+  // A previously installed extension can have a dormant worker on profile
+  // reuse. Use a fresh unpacked extension ID without changing the language pack.
+  const dir = info.outputPath("extension-" + crypto.randomUUID());
   cpSync("dist", dir, { recursive: true });
   const manifest = JSON.parse(readFileSync("dist/manifest.json", "utf8"));
   // Opening the popup as a test tab does not grant activeTab.
@@ -10,13 +12,8 @@ export async function launchExtension(info: TestInfo, native = false) {
     dir + "/manifest.json",
     JSON.stringify({
       ...manifest,
-      host_permissions: ["http://localhost/*"],
-      background: { service_worker: "test-worker.js" },
+      host_permissions: ["http://localhost/*", "https://nix.dev/*"],
     }),
-  );
-  writeFileSync(
-    dir + "/test-worker.js",
-    "chrome.runtime.onInstalled.addListener(() => {});",
   );
   const context = await chromium.launchPersistentContext(
     native ? (process.env.YEOKJA_CHROME_PROFILE ?? "") : "",
@@ -31,7 +28,7 @@ export async function launchExtension(info: TestInfo, native = false) {
   );
   const worker =
     context.serviceWorkers()[0] ??
-    (await context.waitForEvent("serviceworker"));
+    (await context.waitForEvent("serviceworker", { timeout: 20000 }));
   const popup = await context.newPage();
   await popup.goto(new URL("/popup.html", worker.url()).href);
   const tab = await context.newPage();

@@ -69,6 +69,26 @@ test("real Chrome translates Nix documentation and restores code without a mock"
     await popup.evaluate(() => document.getElementById("restore")!.click());
     await expect(status).toContainText("복원했습니다");
     expect(await body.innerHTML()).toBe(original);
+    // Use the real host with a local response to exercise built-in scope.
+    const url = "https://nix.dev/manual/nix/2.24/introduction";
+    await tab.route(url, (route) =>
+      route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: html + '<h2 id="term">Portability</h2>',
+      }),
+    );
+    await tab.goto(url);
+    const nixParagraph = await paragraph.elementHandle();
+    await popup.evaluate(() => document.getElementById("translate")!.click());
+    await expect(popup.locator("#translate")).toBeEnabled({ timeout: 120_000 });
+    await expect(tab.locator("#term")).toHaveText("이식성");
+    expect(await nixParagraph?.textContent()).toMatch(/^Nix.*[가-힣]/);
+    if (process.env.NIX_HTML)
+      await expect(tab.locator("#portability a")).toHaveText("이식성");
+    await expect(body).not.toContainText(/YKG|GKY|ZXQ\d+QXZ/i);
+    await popup.evaluate(() => document.getElementById("restore")!.click());
+    await expect(status).toContainText("복원했습니다");
+    await expect(tab.locator("#term")).toHaveText("Portability");
   } finally {
     await context.close();
   }
