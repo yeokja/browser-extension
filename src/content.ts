@@ -1,5 +1,12 @@
-type Slot = { node: Text; original: string; anchor: Node; inserted: boolean };
-type Entry = { parent: Element; slots: Slot[]; translated?: string[] };
+import type { Translation } from "./translate";
+
+type Slot = {
+  node: Text | HTMLElement;
+  anchor: ChildNode;
+  value: string;
+  present: boolean;
+};
+type Entry = { parent: Element; slots: Slot[]; translated?: Slot[] };
 type Session = { id: string; entries: Entry[] };
 declare global {
   interface Window {
@@ -9,7 +16,7 @@ declare global {
 
 export type Command =
   | { action: "scan"; id: string }
-  | { action: "apply"; id: string; translations: string[][] }
+  | { action: "apply"; id: string; translations: Translation[] }
   | { action: "restore" };
 
 // Chrome serializes this function into the tab's isolated world.
@@ -41,7 +48,7 @@ export function editPage(command: Command) {
     ".cm-editor",
     ".CodeMirror",
   ].join(",");
-  function eligible(node: Text) {
+  function eligible(node: Text | HTMLElement) {
     const parent = node.parentElement;
     return (
       document.body?.contains(node) &&
@@ -59,15 +66,15 @@ export function editPage(command: Command) {
 
     // Even slots contain prose, odd slots are existing inline elements.
     // Missing prose (e.g. after a final </em>) is detached until apply.
-    function slot(node: Text, anchor: Node = node): Slot {
-      return { node, anchor, original: node.data, inserted: !node.parentNode };
+    function slot(node: Text, anchor: ChildNode = node): Slot {
+      return { node, anchor, value: node.data, present: !!node.parentNode };
     }
     function scan(parent: Element) {
       let slots: Slot[] = [];
       function flush() {
         if (!slots.length) return;
         if (slots.length % 2 === 0) slots.push(slot(new Text()));
-        if (slots.some((s) => /\p{L}/u.test(s.original)))
+        if (slots.some((s) => /\p{L}/u.test(s.value) && s.node instanceof Text))
           entries.push({ parent, slots });
         slots = [];
       }
@@ -75,6 +82,20 @@ export function editPage(command: Command) {
         if (child instanceof Text && eligible(child)) {
           if (slots.length % 2 === 1) flush();
           slots.push(slot(child));
+        } else if (
+          child instanceof HTMLElement &&
+          child.matches("code") &&
+          eligible(child) &&
+          !child.matches('[hidden],[aria-hidden="true"],[contenteditable]') &&
+          getComputedStyle(child).display.startsWith("inline")
+        ) {
+          if (slots.length % 2 === 0) slots.push(slot(new Text()));
+          slots.push({
+            node: child,
+            anchor: child,
+            value: child.textContent,
+            present: true,
+          });
         } else if (
           child instanceof HTMLElement &&
           child.matches("em,strong,b,i,a,mark") &&
@@ -96,23 +117,53 @@ export function editPage(command: Command) {
     window.yeokjaSession = { id: command.id, entries };
     return {
       status: "ready",
-      texts: entries.map((entry) => entry.slots.map((s) => s.original)),
+      texts: entries.map((entry) =>
+        entry.slots.map((s) => (s.node instanceof Text ? s.value : null)),
+      ),
     } as const;
+  }
+
+  // Apply and undo use the same identity-preserving operation. Validate the
+  // entire range before touching it, including any detached original text.
+  function render(parent: Element, before: Slot[], after: Slot[]) {
+    let previous: ChildNode | undefined;
+    for (const { node, anchor, value, present } of before) {
+      if (node.textContent !== value) return false;
+      if (!present) {
+        if (anchor.parentNode) return false;
+        continue;
+      }
+      if (
+        anchor.parentNode !== parent ||
+        (previous && previous.nextSibling !== anchor) ||
+        (node !== anchor &&
+          (anchor.firstChild !== node || anchor.childNodes.length !== 1)) ||
+        !eligible(node)
+      )
+        return false;
+      previous = anchor;
+    }
+    if (!previous) return false;
+    let next = previous.nextSibling;
+    for (const { anchor, present } of after)
+      if (!present && anchor.parentNode) anchor.remove();
+    for (let i = after.length - 1; i >= 0; i--) {
+      const { node, anchor, value, present } = after[i]!;
+      if (node instanceof Text && node.data !== value) node.data = value;
+      if (!present) continue;
+      if (anchor.parentNode !== parent) {
+        parent.insertBefore(anchor, next);
+      } else if (anchor.nextSibling !== next) {
+        parent.moveBefore(anchor, next);
+      }
+      next = anchor;
+    }
+    return true;
   }
   if (command.action === "restore") {
     let count = 0;
-    for (const { slots, translated, parent } of session?.entries ?? []) {
-      slots.forEach(({ node, original, inserted }, i) => {
-        if (
-          node.data === original ||
-          node.data !== translated?.[i] ||
-          !eligible(node)
-        )
-          return;
-        if (inserted && node.parentNode === parent) node.remove();
-        else node.data = original;
-        count++;
-      });
+    for (const { parent, slots, translated } of session?.entries ?? []) {
+      if (translated && render(parent, translated, slots)) count++;
     }
     delete window.yeokjaSession;
     return { status: "done", count } as const;
@@ -126,39 +177,34 @@ export function editPage(command: Command) {
   const changed: Entry[] = [];
   session.entries.forEach((entry, index) => {
     const { parent, slots } = entry;
-    const results = command.translations[index];
+    const result = command.translations[index];
+    if (!result || result.length !== slots.length) return;
+    const after: Slot[] = [];
+    const used = new Set<number>();
+    for (const [position, part] of result.entries()) {
+      const source = typeof part === "string" ? position : part.index;
+      const slot = slots[source];
+      if (!slot || source % 2 !== position % 2 || used.has(source)) return;
+      used.add(source);
+      const value = typeof part === "string" ? part : part.text;
+      if (slot.node instanceof Text) {
+        if (value === undefined) return;
+        after.push({ ...slot, value, present: position % 2 === 1 || !!value });
+      } else {
+        if (value !== undefined) return;
+        after.push(slot);
+      }
+    }
     if (
-      !results ||
-      results.length !== slots.length ||
-      results.every((v, i) => v === slots[i]?.original)
+      after.every(
+        (s, i) => s.anchor === slots[i]?.anchor && s.value === slots[i]?.value,
+      )
     )
       return;
-    // A changed sibling can invalidate the entire sentence.
-    let previous: Node | undefined;
-    for (const { node, anchor, original, inserted } of slots) {
-      if (inserted) continue;
-      if (
-        anchor.parentNode !== parent ||
-        (previous && previous.nextSibling !== anchor) ||
-        (anchor !== node &&
-          (node.parentNode !== anchor || anchor.childNodes.length !== 1)) ||
-        node.data !== original ||
-        !eligible(node)
-      )
-        return;
-      previous = anchor;
+    if (render(parent, slots, after)) {
+      entry.translated = after;
+      changed.push(entry);
     }
-    slots.forEach(({ node, inserted }, i) => {
-      const value = results[i]!;
-      if (node.data === value) return;
-      if (inserted && value) {
-        const next = slots[i + 1]?.anchor;
-        parent.insertBefore(node, next ?? slots[i - 1]!.anchor.nextSibling);
-      }
-      node.data = value;
-    });
-    entry.translated = results;
-    changed.push(entry);
   });
   session.entries = changed;
   return { status: "done", count: changed.length } as const;

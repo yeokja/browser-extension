@@ -1,71 +1,124 @@
 type Translate = (text: string) => Promise<string>;
+// Strings are prose. Inline elements refer to their original slot, with no text
+// for opaque code whose contents never leave the page.
+export type Translation = (string | { index: number; text?: string })[];
 
-// Locate translated phrases only if their positions are unambiguous.
-// Never move an element or transfer a link to another phrase.
-function align(sentence: string, phrases: string[]) {
-  let cursor = 0;
-  const parts: string[] = [];
-  for (const phrase of phrases) {
-    const start = sentence.indexOf(phrase, cursor);
-    if (!phrase || start < 0 || start !== sentence.lastIndexOf(phrase)) return;
-    parts.push(sentence.slice(cursor, start), phrase);
-    cursor = start + phrase.length;
-  }
-  return [...parts, sentence.slice(cursor)];
+function marker(index: number) {
+  return `ZXQ${index}QXZ`;
 }
 
-async function sentenceParts(parts: string[], translate: Translate) {
+function align(sentence: string, phrases: string[]) {
+  const matches = phrases.map((phrase, i) => ({
+    phrase,
+    index: 2 * i + 1,
+    start: sentence.indexOf(phrase),
+  }));
+  matches.sort((a, b) => a.start - b.start);
+  let cursor = 0;
+  const parts: string[] = [];
+  const order: number[] = [];
+  for (const { phrase, index, start } of matches) {
+    if (!phrase || start < cursor || start !== sentence.lastIndexOf(phrase))
+      return;
+    parts.push(sentence.slice(cursor, start), phrase);
+    order.push(index);
+    cursor = start + phrase.length;
+  }
+  parts.push(sentence.slice(cursor));
+  return { parts, order };
+}
+
+async function sentenceParts(
+  parts: string[],
+  codes: Set<number>,
+  first: number,
+  translate: Translate,
+) {
+  const original = {
+    parts,
+    order: parts.flatMap((_, i) => (i % 2 ? [i] : [])),
+  };
   const text = parts.join("");
   const source = text.trim();
-  if (!/\p{L}/u.test(source)) return parts;
-  const result = (await translate(source)).trim();
-  if (!result) return parts;
+  if (!parts.some((value, i) => !codes.has(first + i) && /\p{L}/u.test(value)))
+    return original;
+  function normalize(text: string) {
+    const trimmed = text.trim();
+    return codes.size
+      ? trimmed.replace(/ZXQ\s*(\d+)\s*QXZ/gi, (_, id: string) => `ZXQ${id}QXZ`)
+      : trimmed;
+  }
+  const result = normalize(await translate(source));
+  if (!result) return original;
   const phrases: string[] = [];
-  for (let i = 1; i < parts.length; i += 2) {
-    phrases.push((await translate(parts[i]!.trim())).trim());
+  for (const index of original.order) {
+    const part = parts[index]!;
+    phrases.push(
+      codes.has(first + index) ? part : (await translate(part.trim())).trim(),
+    );
   }
   let aligned = align(result, phrases);
-  // Inflection can make an isolated phrase differ from its in-context form.
-  // Retry a single span with quotation marks, never parse model output as HTML.
-  if (!aligned && parts.length === 3 && !/["“”]/.test(source)) {
+  // A single formatted phrase may be inflected differently in context.
+  const formatted = original.order.filter((index) => !codes.has(first + index));
+  if (!aligned && formatted.length === 1 && !/["“”]/.test(source)) {
+    const index = formatted[0]!;
     const marked = parts
-      .map((part, i) => (i === 1 ? "“" + part + "”" : part))
+      .map((part, i) => (i === index ? "“" + part + "”" : part))
       .join("")
       .trim();
-    const match = /^([^"“”]*)[“"]([^"“”]+)[”"]([^"“”]*)$/s.exec(
-      (await translate(marked)).trim(),
-    );
-    if (match && match[2]!.trim()) aligned = match.slice(1);
+    const quoted = normalize(await translate(marked));
+    const match = /^([^"“”]*)[“"]([^"“”]+)[”"]([^"“”]*)$/s.exec(quoted);
+    if (match && match[2]!.trim()) {
+      phrases[(index - 1) / 2] = match[2]!;
+      aligned = align(match.slice(1).join(""), phrases);
+    }
   }
-  if (!aligned) return parts;
-  aligned[0] = text.slice(0, text.indexOf(source)) + aligned[0]!;
-  aligned[aligned.length - 1] += text.slice(
+  if (!aligned) return original;
+  // Reject stray markers even when every expected marker was found.
+  if (
+    codes.size &&
+    aligned.parts.some((part, i) => {
+      const inline =
+        i % 2 === 1 && codes.has(first + aligned.order[(i - 1) / 2]!);
+      return !inline && /ZXQ|QXZ/i.test(part);
+    })
+  )
+    return original;
+  aligned.parts[0] = text.slice(0, text.indexOf(source)) + aligned.parts[0]!;
+  aligned.parts[aligned.parts.length - 1] += text.slice(
     text.indexOf(source) + source.length,
   );
   return aligned;
 }
 
 export async function translateRun(
-  slots: string[],
+  input: (string | null)[],
   language: string,
   translate: Translate,
-) {
-  if (slots.length === 1) return sentenceParts(slots, translate);
-  if (slots.length === 3 && !slots[0]!.trim() && !slots[2]!.trim()) {
-    const [translated] = await sentenceParts([slots[1]!], translate);
-    return [slots[0]!, translated!, slots[2]!];
+): Promise<Translation> {
+  const codes = new Set<number>();
+  const slots = input.map((value, index) => {
+    if (value !== null) return value;
+    codes.add(index);
+    return marker(index);
+  });
+  const output: Translation = input.map((value, index) =>
+    index % 2 ? { index, text: value ?? undefined } : "",
+  );
+  if (codes.size && /ZXQ|QXZ/i.test(input.join(""))) {
+    return input.map((value, index) =>
+      index % 2 ? { index, text: value ?? undefined } : value!,
+    );
   }
-  // Hard wraps in documentation are not sentence boundaries. Preserve offsets.
+  // Treat line wraps as spaces for segmentation while retaining source offsets.
   const text = slots.join("").replace(/[\r\n]/g, " ");
-  const segments = new Intl.Segmenter(language, {
-    granularity: "sentence",
-  }).segment(text);
-  const output = slots.map(() => "");
-  // Each sentence begins and ends in a prose slot. A boundary inside an
-  // inline element is deferred until we can include the element in full.
-  let first = 0;
-  let start = 0;
-  let offset = 0;
+  const segments =
+    slots.length === 1
+      ? [{ index: 0, segment: text }]
+      : new Intl.Segmenter(language, { granularity: "sentence" }).segment(text);
+  let first = 0,
+    start = 0,
+    offset = 0;
   const ranges = slots.map((value) => {
     const range = { start: offset, end: offset + value.length };
     offset = range.end;
@@ -80,8 +133,18 @@ export async function translateRun(
       const range = ranges[first + i]!;
       return value.slice(Math.max(0, start - range.start), end - range.start);
     });
-    const translated = await sentenceParts(parts, translate);
-    translated.forEach((value, i) => (output[first + i] += value));
+    const translated = await sentenceParts(parts, codes, first, translate);
+    translated.parts.forEach((value, i) => {
+      if (i % 2 === 0) {
+        output[first + i] += value;
+      } else {
+        const source = first + translated.order[(i - 1) / 2]!;
+        output[first + i] = {
+          index: source,
+          text: codes.has(source) ? undefined : value,
+        };
+      }
+    });
     first = last;
     start = end;
   }

@@ -1,4 +1,4 @@
-import { translateRun } from "./translate";
+import { translateRun, type Translation } from "./translate";
 import { editPage, type Command } from "./content";
 
 const source = document.querySelector<HTMLSelectElement>("#source")!;
@@ -61,7 +61,7 @@ async function run(undo: boolean) {
   const translator = await Translator.create(options);
   try {
     const cache = new Map<string, string>();
-    const translations: string[][] = [];
+    const translations: Translation[] = [];
     async function translateText(text: string) {
       const result = cache.get(text) ?? (await translator.translate(text));
       cache.set(text, result);

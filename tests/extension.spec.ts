@@ -78,7 +78,7 @@ test("preserves DOM, whitespace, handlers and restores original text", async () 
   );
   await expect(await click()).toContainText("번역했습니다");
   expect(await tab.locator("p").first().textContent()).toBe(
-    "<b>Run</b> npm ci <b>before</b> npm test <b>to install dependencies.</b>",
+    "<b>Run npm ci before npm test to install dependencies.</b>",
   );
   await expect(tab.locator("b")).toHaveCount(0);
   for (const [i, node] of nodes.entries())
@@ -108,7 +108,7 @@ test("leaves no partial translations after failure", async () => {
     Object.defineProperty(Translator, "create", {
       value: async () => ({
         translate: async (text: string) => {
-          if (text === "before") throw Error("failed");
+          if (text.includes("before")) throw Error("failed");
           return "변경";
         },
         destroy() {},
@@ -182,10 +182,13 @@ test("Nix 2.24 translates the complete sentence and keeps the copula outside em"
             return "순전히 기능적인 패키지 관리자";
           if (text === "Nix store") return "닉스 저장소";
           if (
-            text.replace(/\s+/g, " ") ===
-            "Nix stores packages in the Nix store, usually the directory"
+            text
+              .replace(/\s+/g, " ")
+              .startsWith(
+                "Nix stores packages in the Nix store, usually the directory ZXQ5QXZ",
+              )
           )
-            return "닉스는 패키지를 닉스 저장소에 보관합니다";
+            return "닉스는 보통 ZXQ5QXZ 경로의 닉스 저장소에 보관합니다.";
           return text;
         },
         destroy() {},
@@ -197,7 +200,9 @@ test("Nix 2.24 translates the complete sentence and keeps the copula outside em"
   expect(paragraph).toMatch(
     /^닉스는 <em>순전히 기능적인 패키지 관리자<\/em> 입니다\.  This means/,
   );
-  expect(paragraph).toContain("<em>닉스 저장소</em>에 보관합니다");
+  expect(paragraph).toContain(
+    "<code>/nix/store</code> 경로의 <em>닉스 저장소</em>에 보관합니다",
+  );
   expect(
     await em?.evaluate((node) => document.querySelector("main p em") === node),
   ).toBe(true);
@@ -249,5 +254,112 @@ test("preserves ambiguous emphasis and translates the next sentence independentl
   await click();
   expect(await tab.locator("p").innerHTML()).toBe(
     "Use <em>tools</em> here.  다시 시도하세요.",
+  );
+});
+
+test("moves existing code elements, including nested highlighting and handlers, then restores order", async () => {
+  await tab.setContent(
+    '<p>Run <code id="ci"><span>npm</span> ci</code> before <code id="test">npm test</code>.</p><pre><code>npm test</code></pre>',
+  );
+  const before = await tab.locator("body").innerHTML();
+  const nodes = await tab.locator("p code").elementHandles();
+  await tab.evaluate(() =>
+    document
+      .querySelector("#test")!
+      .addEventListener("click", () => (document.body.dataset.clicked = "yes")),
+  );
+  await popup.evaluate(() => {
+    Object.defineProperty(Translator, "create", {
+      value: async () => ({
+        translate: async (text: string) => {
+          if (text !== "Run ZXQ1QXZ before ZXQ3QXZ.") throw Error(text);
+          return "ZXQ3QXZ 전에 ZXQ1QXZ를 실행하세요.";
+        },
+        destroy() {},
+      }),
+    });
+  });
+  await expect(await click()).toContainText("번역했습니다");
+  expect(await tab.locator("p").innerHTML()).toBe(
+    '<code id="test">npm test</code> 전에 <code id="ci"><span>npm</span> ci</code>를 실행하세요.',
+  );
+  await tab.locator("#test").click();
+  await expect(tab.locator("body")).toHaveAttribute("data-clicked", "yes");
+  for (const [i, node] of nodes.entries())
+    expect(
+      await node.evaluate(
+        (el, j) => document.querySelectorAll("p code")[1 - j] === el,
+        i,
+      ),
+    ).toBe(true);
+  await click("restore");
+  expect(await tab.locator("body").innerHTML()).toBe(before);
+  for (const [i, node] of nodes.entries())
+    expect(
+      await node.evaluate(
+        (el, j) => document.querySelectorAll("p code")[j] === el,
+        i,
+      ),
+    ).toBe(true);
+});
+
+test("rejects missing, duplicated and invented code markers per sentence", async () => {
+  await tab.setContent(
+    "<p>Use <code>x</code>.  Run <code>y</code>.  Read <code>z</code>.  Done.</p>",
+  );
+  await popup.evaluate(() => {
+    Object.defineProperty(Translator, "create", {
+      value: async () => ({
+        translate: async (text: string) => {
+          if (text.startsWith("Use")) return "누락";
+          if (text.startsWith("Run")) return "ZXQ3QXZ ZXQ3QXZ";
+          if (text.startsWith("Read")) return "ZXQ5QXZ ZXQ9QXZ";
+          return "완료.";
+        },
+        destroy() {},
+      }),
+    });
+  });
+  await click();
+  expect(await tab.locator("p").innerHTML()).toBe(
+    "Use <code>x</code>.  Run <code>y</code>.  Read <code>z</code>.  완료.",
+  );
+});
+
+test("places a single code node first and restores the exact original siblings", async () => {
+  await tab.setContent("<p>Install Nix using <code>nix-env</code>.</p>");
+  const original = await tab.evaluateHandle(() =>
+    Array.from(document.querySelector("p")!.childNodes),
+  );
+  await popup.evaluate(() => {
+    Object.defineProperty(Translator, "create", {
+      value: async () => ({
+        translate: async (text: string) => {
+          if (text !== "Install Nix using ZXQ1QXZ.") throw Error(text);
+          return "zxq 1 qxz를 사용하여 Nix를 설치하세요.";
+        },
+        destroy() {},
+      }),
+    });
+  });
+  await click();
+  expect(await tab.locator("p").innerHTML()).toBe(
+    "<code>nix-env</code>를 사용하여 Nix를 설치하세요.",
+  );
+  expect(
+    await original.evaluate(
+      (nodes) => nodes[1] === document.querySelector("p")!.firstChild,
+    ),
+  ).toBe(true);
+  await click("restore");
+  expect(
+    await original.evaluate((nodes) =>
+      nodes.every(
+        (node, i) => node === document.querySelector("p")!.childNodes[i],
+      ),
+    ),
+  ).toBe(true);
+  expect(await tab.locator("p").innerHTML()).toBe(
+    "Install Nix using <code>nix-env</code>.",
   );
 });
