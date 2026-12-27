@@ -1,37 +1,12 @@
-import { chromium, expect, test, type Page } from "@playwright/test";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { launchExtension } from "./launch";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 let popup: Page;
 let tab: Page;
 test.beforeAll(async ({}, info) => {
-  const dir = info.outputPath("extension");
-  cpSync("dist", dir, { recursive: true });
-  const manifest = JSON.parse(readFileSync("dist/manifest.json", "utf8"));
-  // Opening the popup as a test tab does not grant activeTab.
-  writeFileSync(
-    dir + "/manifest.json",
-    JSON.stringify({
-      ...manifest,
-      host_permissions: ["http://localhost/*"],
-      background: { service_worker: "test-worker.js" },
-    }),
-  );
-  writeFileSync(
-    dir + "/test-worker.js",
-    "chrome.runtime.onInstalled.addListener(() => {});",
-  );
-  const context = await chromium.launchPersistentContext("", {
-    channel: "chromium",
-    executablePath: process.env.CHROMIUM_PATH,
-    args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
-  });
-  const worker =
-    context.serviceWorkers()[0] ??
-    (await context.waitForEvent("serviceworker"));
-  popup = await context.newPage();
-  await popup.goto(new URL("/popup.html", worker.url()).href);
-  tab = await context.newPage();
+  ({ popup, tab } = await launchExtension(info));
   await tab.route("http://localhost/**", (route) =>
     route.fulfill({ path: resolve("fixtures/index.html") }),
   );

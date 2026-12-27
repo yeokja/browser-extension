@@ -6,8 +6,9 @@
   "scripts": {
     "check": "tsc --noEmit",
     "build": "npm run check && esbuild src/popup.ts --bundle --outdir=dist --target=chrome138 && cp public/* dist/",
-    "test": "npm run build && playwright test",
-    "demo": "python3 -m http.server 4173 --bind 127.0.0.1 --directory fixtures"
+    "test": "npm run build && playwright test tests/extension.spec.ts tests/provider.spec.ts",
+    "demo": "python3 -m http.server 4173 --bind 127.0.0.1 --directory fixtures",
+    "test:chrome": "npm run build && playwright test tests/chrome.spec.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

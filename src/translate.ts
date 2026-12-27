@@ -1,3 +1,4 @@
+import type { TranslationProvider } from "./provider";
 type Translate = (text: string) => Promise<string>;
 // Strings are prose. Inline elements refer to their original slot, with no text
 // for opaque code whose contents never leave the page.
@@ -91,7 +92,7 @@ async function sentenceParts(
   return aligned;
 }
 
-export async function translateRun(
+async function translateRun(
   input: (string | null)[],
   language: string,
   translate: Translate,
@@ -149,4 +150,30 @@ export async function translateRun(
     start = end;
   }
   return output;
+}
+
+// This function owns the session. Cache only within a single page translation.
+export async function translatePage(
+  provider: TranslationProvider,
+  runs: (string | null)[][],
+  language: string,
+  onProgress?: (current: number, total: number) => void,
+): Promise<Translation[]> {
+  const cache = new Map<string, string>();
+  async function translate(text: string) {
+    const result = cache.get(text) ?? (await provider.translate(text));
+    cache.set(text, result);
+    return result;
+  }
+
+  try {
+    const translations: Translation[] = [];
+    for (const run of runs) {
+      onProgress?.(translations.length + 1, runs.length);
+      translations.push(await translateRun(run, language, translate));
+    }
+    return translations;
+  } finally {
+    provider.destroy();
+  }
 }

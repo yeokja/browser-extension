@@ -1,4 +1,5 @@
-import { translateRun, type Translation } from "./translate";
+import { translatePage } from "./translate";
+import { BrowserTranslationProvider } from "./browser-provider";
 import { editPage, type Command } from "./content";
 
 const source = document.querySelector<HTMLSelectElement>("#source")!;
@@ -45,41 +46,30 @@ async function run(undo: boolean) {
       : "복원할 내용이 없습니다.";
   }
   if (source.value === target.value) return "서로 다른 언어를 선택하세요.";
-  if (typeof Translator === "undefined")
-    return "Chrome 내장 번역기를 사용할 수 없습니다. 데스크톱 Chrome 138 이상에서 확인하세요.";
   const id = crypto.randomUUID();
   const page = await send({ action: "scan", id });
   if (page.status !== "ready") return "다시 번역하려면 원문을 먼저 복원하세요.";
   if (!page.texts.length) return "번역할 텍스트가 없습니다.";
-  const availability = await Translator.availability(options);
-  if (availability === "unavailable")
-    return "이 언어 조합을 사용할 수 없습니다.";
-  status.textContent =
-    availability === "available"
-      ? "번역기 준비 중…"
-      : "언어 팩 다운로드 중입니다. 창을 열어 두세요.";
-  const translator = await Translator.create(options);
-  try {
-    const cache = new Map<string, string>();
-    const translations: Translation[] = [];
-    async function translateText(text: string) {
-      const result = cache.get(text) ?? (await translator.translate(text));
-      cache.set(text, result);
-      return result;
-    }
-    for (const text of page.texts) {
-      status.textContent = `번역 중 ${translations.length + 1} / ${page.texts.length} · 창을 열어 두세요.`;
-      translations.push(
-        await translateRun(text, options.sourceLanguage, translateText),
-      );
-    }
-    const result = await send({ action: "apply", id, translations });
-    return result.status === "done"
-      ? `${result.count}개 텍스트를 번역했습니다.`
-      : "페이지가 변경되었습니다. 다시 시도하세요.";
-  } finally {
-    translator.destroy();
-  }
+  const provider = await BrowserTranslationProvider.create(
+    options,
+    (downloading) => {
+      status.textContent = downloading
+        ? "언어 팩 다운로드 중입니다. 창을 열어 두세요."
+        : "번역기 준비 중…";
+    },
+  );
+  const translations = await translatePage(
+    provider,
+    page.texts,
+    options.sourceLanguage,
+    (current, total) => {
+      status.textContent = `번역 중 ${current} / ${total} · 창을 열어 두세요.`;
+    },
+  );
+  const result = await send({ action: "apply", id, translations });
+  return result.status === "done"
+    ? `${result.count}개 텍스트를 번역했습니다.`
+    : "페이지가 변경되었습니다. 다시 시도하세요.";
 }
 
 async function execute(undo: boolean) {
