@@ -2,6 +2,20 @@
 
 데스크톱 Chrome 138 이상에서 [Translator API](https://developer.chrome.com/docs/ai/translator-api)를 사용하는 Manifest V3 확장 프로그램입니다. 기본값은 영어 → 한국어이며 팝업에서 언어를 선택할 수 있습니다. 별도 API 키가 필요하지 않습니다.
 
+## GitHub에서 설치하기
+
+[최신 설치 ZIP 다운로드](https://github.com/yeokja/browser-extension/releases/latest/download/yeokja-extension.zip) · [릴리스 목록](https://github.com/yeokja/browser-extension/releases) · [빌드 기록](https://github.com/yeokja/browser-extension/actions/workflows/release.yml)
+
+1. `yeokja-extension.zip`을 내려받아 보관할 폴더에 압축을 풉니다.
+2. Chrome의 `chrome://extensions`에서 개발자 모드를 켜고 **압축해제된 확장 프로그램을 로드합니다**를 눌러 `manifest.json`이 있는 폴더를 선택합니다.
+3. 업데이트하려면 같은 폴더에 새 버전을 풀고 확장 프로그램 카드에서 새로고침을 누릅니다. GitHub 릴리스는 브라우저에 자동 설치되지 않습니다.
+
+## 자동 빌드와 릴리스
+
+GitHub Actions는 PR과 `main` 푸시에서 타입 검사, 정적 빌드, 회귀 테스트와 Chrome 영한 번역 E2E를 실행합니다. 실제 번역에 필요한 언어 팩은 러너에서 내려받고 배포 파일에는 포함하지 않습니다.
+
+`main`의 최신 커밋이 검증을 통과하면 설치 ZIP과 SHA-256 체크섬을 GitHub Releases에 게시합니다. 버전은 `public/manifest.json`의 세 자리 버전에 워크플로 실행 번호를 붙입니다. 예를 들어 첫 빌드는 `0.1.0.1`입니다. Actions의 **Build and release → Run workflow**에서 수동 실행할 수도 있습니다.
+
 ## UI 빌드
 
 - [shadcn/ui](https://ui.shadcn.com)의 new-york-v4 레지스트리에서 Button, Input, NativeSelect, Card, Label, Badge, Separator, Switch, Checkbox를 가져와 로컬 경로와 Radix Slot import를 조정했습니다. [Neutral 기본 테마](https://ui.shadcn.com/r/colors/neutral.json)의 라이트 모드 값을 사용합니다.

@@ -1,0 +1,85 @@
+name: Build and release
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium --no-shell
+      - run: npm run build
+      - name: Package extension
+        id: package
+        run: |
+          version=$(node scripts/package.mjs "$GITHUB_RUN_NUMBER")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Regression tests
+        run: npx playwright test tests/extension.spec.ts tests/glossary.spec.ts tests/provider.spec.ts --workers=1
+      - name: Prepare native Chrome translation
+        env:
+          YEOKJA_CHROME_PROFILE: ${{ runner.temp }}/translation-profile
+        run: node scripts/prepare-chrome.mjs
+      - name: Chrome E2E with native English to Korean translation
+        env:
+          YEOKJA_CHROME_PROFILE: ${{ runner.temp }}/translation-profile
+        run: npx playwright test tests/chrome.spec.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: extension-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            yeokja-extension.zip
+            yeokja-extension.zip.sha256
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: release-main
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+      - name: Publish tested ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          sha256sum --check yeokja-extension.zip.sha256
+          head_sha=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+            echo "Superseded by a newer commit on main."
+            exit 0
+          fi
+          tag="v$VERSION"
+          if gh release view "$tag" --json isDraft --jq '.isDraft' | grep -qx false; then
+            echo "Already published $tag"
+            exit 0
+          fi
+          gh release create "$tag" yeokja-extension.zip yeokja-extension.zip.sha256 \
+            --target "$GITHUB_SHA" --title "Yeokja $tag" --latest \
+            --notes 'yeokja-extension.zip을 내려받아 압축을 푼 후 chrome://extensions에서 개발자 모드를 켜고 압축해제된 확장 프로그램을 로드하세요.'

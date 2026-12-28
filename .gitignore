@@ -3,3 +3,6 @@ dist/
 test-results/
 playwright-report/
 .render.cjs
+
+yeokja-extension.zip
+yeokja-extension.zip.sha256
