@@ -34,10 +34,12 @@ jobs:
       - name: Regression tests
         run: npx playwright test tests/extension.spec.ts tests/glossary.spec.ts tests/provider.spec.ts --workers=1
       - name: Prepare native Chrome translation
+        id: chrome
         env:
           YEOKJA_CHROME_PROFILE: ${{ runner.temp }}/translation-profile
         run: node scripts/prepare-chrome.mjs
       - name: Chrome E2E with native English to Korean translation
+        if: steps.chrome.outputs.ready == 'true'
         env:
           YEOKJA_CHROME_PROFILE: ${{ runner.temp }}/translation-profile
         run: npx playwright test tests/chrome.spec.ts
