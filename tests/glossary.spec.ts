@@ -93,6 +93,14 @@ test("options persist toggles, overrides, editing, removal, and JSON recovery", 
     const options = await opening;
     await options.waitForURL("**/options.html");
     options.on("dialog", (d) => d.accept());
+    const preserve = options.getByRole("checkbox", { name: "원문 유지" });
+    await preserve.press("Space");
+    await expect(preserve).toBeChecked();
+    await expect(options.locator("#target")).toBeDisabled();
+    await expect(preserve.locator("svg")).toBeVisible();
+    await options.locator('label[for="preserve"]').click();
+    await expect(preserve).not.toBeChecked();
+    await expect(options.locator("#target")).toBeEnabled();
     const toggle = options.getByRole("switch", { name: "Nix 문서" });
     await toggle.click();
     await expect(options.getByRole("status")).toContainText("저장했습니다");

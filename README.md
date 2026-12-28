@@ -2,6 +2,12 @@
 
 데스크톱 Chrome 138 이상에서 [Translator API](https://developer.chrome.com/docs/ai/translator-api)를 사용하는 Manifest V3 확장 프로그램입니다. 기본값은 영어 → 한국어이며 팝업에서 언어를 선택할 수 있습니다. 별도 API 키가 필요하지 않습니다.
 
+## UI 빌드
+
+- [shadcn/ui](https://ui.shadcn.com)의 new-york-v4 레지스트리에서 Button, Input, NativeSelect, Card, Label, Badge, Separator, Switch, Checkbox를 가져와 로컬 경로와 Radix Slot import를 조정했습니다. [Neutral 기본 테마](https://ui.shadcn.com/r/colors/neutral.json)의 라이트 모드 값을 사용합니다.
+- `ui/render.tsx`가 빌드 시 React의 renderToStaticMarkup으로 화면을 만듭니다. Tailwind는 생성된 HTML에서 쓰인 유틸리티를 수집합니다. 동적 버튼은 미리 렌더링한 template을 복제합니다.
+- 브라우저에는 React, Radix, Tailwind 실행 코드가 포함되지 않습니다. 체크박스와 스위치는 빌드 시 생성한 shadcn/ui 마크업을 사용하고 브라우저에서는 TypeScript로 상태를 갱신합니다. React 상태에 의존하는 대화상자나 메뉴는 이 방식으로만 작동하지 않습니다.
+
 ## 설치와 수동 테스트
 
 Node.js 24와 npm을 사용합니다. 예제 서버에는 Python 3이 필요합니다.

@@ -23,7 +23,7 @@ let settings: Settings;
 let editing: string | undefined;
 function message(text: string, error = false) {
   el("notice").textContent = text;
-  el("notice").classList.toggle("error", error);
+  el("notice").classList.toggle("text-destructive", error);
 }
 function report(error: unknown) {
   message(
@@ -37,8 +37,36 @@ async function save(next: Settings, notice: string) {
   render();
   message(notice);
 }
+// Static Radix markup has no React event loop. Keep ARIA and visual
+// state in sync using the attributes emitted by the official components.
+function checked(id: string) {
+  return el(id).getAttribute("aria-checked") === "true";
+}
+function setChecked(control: HTMLElement, value: boolean) {
+  const state = value ? "checked" : "unchecked";
+  control.setAttribute("aria-checked", String(value));
+  control.dataset.state = state;
+  if (control.getAttribute("role") === "checkbox") {
+    const indicator = el<HTMLTemplateElement>(
+      "indicator",
+    ).content.querySelector('[data-slot="checkbox-indicator"]')!;
+    control.replaceChildren(...(value ? [indicator.cloneNode(true)] : []));
+  } else {
+    control.querySelector<HTMLElement>(
+      '[data-slot="switch-thumb"]',
+    )!.dataset.state = state;
+  }
+}
+for (const id of ["preserve", "sensitive"]) {
+  el(id).onclick = () => {
+    setChecked(el(id), !checked(id));
+    input("target").disabled = checked("preserve");
+  };
+}
 function reset() {
   form.reset();
+  setChecked(el("preserve"), false);
+  setChecked(el("sensitive"), false);
   editing = undefined;
   input("target").disabled = false;
   el("save").textContent = "용어 추가";
@@ -52,8 +80,8 @@ function edit(t: Term, personal: boolean) {
   input("source").value = t.source;
   input("target").value = t.target;
   input("domain").value = t.domain;
-  input("preserve").checked = t.preserve;
-  input("sensitive").checked = t.sensitive;
+  setChecked(el("preserve"), t.preserve);
+  setChecked(el("sensitive"), t.sensitive);
   input("target").disabled = t.preserve;
   el("save").textContent = personal ? "변경 저장" : "내 용어로 저장";
   el("cancel").hidden = false;
@@ -66,19 +94,23 @@ function edit(t: Term, personal: boolean) {
   input(t.preserve ? "source" : "target").focus();
 }
 function button(text: string, click: () => void) {
-  const b = document.createElement("button");
-  b.type = "button";
+  const template = el<HTMLTemplateElement>("action");
+  const b = template.content
+    .querySelector("button")!
+    .cloneNode(true) as HTMLButtonElement;
   b.textContent = text;
   b.onclick = click;
   return b;
 }
 function row(t: Term, personal: boolean) {
   const item = document.createElement("div");
-  item.className = "row";
+  item.className = "row flex flex-wrap items-center gap-2 py-3 text-sm";
   const text = document.createElement("div"),
     title = document.createElement("b"),
     value = document.createElement("span"),
     scope = document.createElement("small");
+  text.className = "flex-1 min-w-32 break-words";
+  scope.className = "text-xs text-muted-foreground";
   title.textContent = t.source;
   value.textContent = t.preserve ? "원문 유지" : t.target;
   scope.textContent = [
@@ -121,7 +153,7 @@ function list() {
   el("list").replaceChildren(...rows.map((t) => row(t, true)));
   if (!rows.length) {
     const p = document.createElement("p");
-    p.className = "empty";
+    p.className = "text-sm text-center text-muted-foreground py-4";
     p.textContent = query
       ? "일치하는 용어가 없습니다."
       : "아직 등록한 용어가 없습니다. 위에서 추가하거나 기본 용어를 복사하세요.";
@@ -132,29 +164,30 @@ function render() {
   el("packs").replaceChildren(
     ...packs.map((p) => {
       const card = document.createElement("div");
-      card.className = "card";
+      card.className = "py-4 first:pt-0 last:pb-0";
       const header = document.createElement("div");
-      header.className = "pack";
+      header.className = "pack flex flex-wrap items-center gap-3";
       const info = document.createElement("div"),
         title = document.createElement("b"),
         scope = document.createElement("small");
+      info.className = "mr-auto text-sm";
+      title.className = "font-medium";
+      scope.className = "block text-sm text-muted-foreground";
       title.textContent = p.name;
       scope.textContent =
         (p.domain || "전체 사이트") + " · " + p.terms.length + "개";
       info.append(title, scope);
-      const label = document.createElement("label"),
-        toggle = document.createElement("input");
-      toggle.type = "checkbox";
-      toggle.role = "switch";
+      const toggle = el<HTMLTemplateElement>("toggle")
+        .content.querySelector("button")!
+        .cloneNode(true) as HTMLButtonElement;
       toggle.setAttribute("aria-label", p.name);
-      toggle.checked = !!settings.enabled[p.id];
-      label.append(toggle, toggle.checked ? "사용 중" : "꺼짐");
-      toggle.onchange = () => {
+      setChecked(toggle, !!settings.enabled[p.id]);
+      toggle.onclick = () => {
         toggle.disabled = true;
         save(
           {
             ...settings,
-            enabled: { ...settings.enabled, [p.id]: toggle.checked },
+            enabled: { ...settings.enabled, [p.id]: !settings.enabled[p.id] },
           },
           p.name + " 설정을 저장했습니다.",
         ).catch((err) => {
@@ -170,16 +203,13 @@ function render() {
         show.textContent = details.hidden ? "용어 보기" : "접기";
         show.setAttribute("aria-expanded", String(!details.hidden));
       });
-      header.append(info, label, show);
+      header.append(info, show, toggle);
       card.append(header, details);
       return card;
     }),
   );
   list();
 }
-input("preserve").onchange = () => {
-  input("target").disabled = input("preserve").checked;
-};
 el("cancel").onclick = () => {
   reset();
   message("");
@@ -191,8 +221,8 @@ form.onsubmit = async (e) => {
     const t = validate({
       source: input("source").value,
       target: input("target").value,
-      preserve: input("preserve").checked,
-      sensitive: input("sensitive").checked,
+      preserve: checked("preserve"),
+      sensitive: checked("sensitive"),
       domain: input("domain").value,
       from: from.value,
       to: to.value,

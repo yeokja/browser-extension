@@ -5,18 +5,30 @@
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
-    "build": "npm run check && esbuild src/popup.ts src/background.ts src/options.ts --bundle --outdir=dist --target=chrome138 && cp public/* dist/",
+    "build": "npm run check && esbuild src/popup.ts src/options.ts src/background.ts --bundle --minify --charset=utf8 --target=chrome138 --outdir=dist && cp public/* dist/ && esbuild ui/render.tsx --platform=node --bundle --packages=external --outfile=.render.cjs && node .render.cjs && tailwindcss -i ui/style.css -o dist/ui.css --minify",
     "test": "npm run build && playwright test tests/extension.spec.ts tests/provider.spec.ts tests/glossary.spec.ts",
     "demo": "python3 -m http.server 4173 --bind 127.0.0.1 --directory fixtures",
     "test:chrome": "npm run build && playwright test tests/chrome.spec.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "@radix-ui/react-slot": "^1.5.6",
+    "@tailwindcss/cli": "^4.3.5",
     "@types/chrome": "^0.3.10",
     "@types/dom-chromium-ai": "^0.0.18",
     "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "esbuild": "^0.28.2",
+    "lucide-react": "^1.96.0",
     "prettier": "^3.10.3",
+    "radix-ui": "^1.10.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2"
   }
 }
