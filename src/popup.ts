@@ -70,6 +70,7 @@ async function run(undo: boolean) {
     (current, total) => {
       status.textContent = `번역 중 ${current} / ${total} · 창을 열어 두세요.`;
     },
+    options.targetLanguage,
   );
   const result = await send({ action: "apply", id, translations });
   return result.status === "done"

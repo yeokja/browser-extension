@@ -12,7 +12,11 @@ export async function launchExtension(info: TestInfo, native = false) {
     dir + "/manifest.json",
     JSON.stringify({
       ...manifest,
-      host_permissions: ["http://localhost/*", "https://nix.dev/*"],
+      host_permissions: [
+        "http://localhost/*",
+        "https://nix.dev/*",
+        "https://foal.neocities.org/*",
+      ],
     }),
   );
   const context = await chromium.launchPersistentContext(

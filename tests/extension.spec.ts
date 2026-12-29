@@ -338,3 +338,31 @@ test("places a single code node first and restores the exact original siblings",
     "Install Nix using <code>nix-env</code>.",
   );
 });
+
+test("preserves reference links and superscripts while translating ordinary links", async () => {
+  await tab.setContent(
+    '<p>Read<a role="doc-noteref" href="#note">Note</a> and see<sup><a href="#a">1</a></sup> or visit<a href="#b">[2]</a> for <a href="#more">details</a>.</p>',
+  );
+  const paragraph = tab.locator("p");
+  const original = await paragraph.innerHTML();
+  await popup.evaluate(() => {
+    Object.defineProperty(Translator, "create", {
+      value: async () => ({
+        translate: async (text: string) => {
+          if (text === "details") return "세부 정보";
+          if (
+            text !==
+            "Read [ZXQ1QXZ] and see [ZXQ3QXZ] or visit [ZXQ5QXZ] for details."
+          )
+            throw Error(text);
+          return "읽기[ZXQ1QXZ] 참조[ZXQ3QXZ] 방문[ZXQ5QXZ] 세부 정보.";
+        },
+        destroy() {},
+      }),
+    });
+  });
+  await click();
+  await expect(paragraph).toHaveText("읽기Note 참조1 방문[2] 세부 정보.");
+  await click("restore");
+  expect(await paragraph.innerHTML()).toBe(original);
+});

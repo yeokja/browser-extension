@@ -69,6 +69,28 @@ export function editPage(command: Command) {
     function slot(node: Text, anchor: ChildNode = node): Slot {
       return { node, anchor, value: node.data, present: !!node.parentNode };
     }
+    function isNote(node: HTMLElement) {
+      if (
+        node.matches(
+          'a.footnote, a[role="doc-noteref"], sup[role="doc-noteref"]',
+        )
+      )
+        return true;
+      if (
+        node.matches("sup") &&
+        node.childElementCount === 1 &&
+        node.children[0]?.matches('a[href^="#"],a[role="doc-noteref"]') &&
+        node.textContent.trim() === node.children[0].textContent.trim()
+      )
+        return true;
+      return (
+        node.matches('a[href^="#"]') &&
+        /^(?:\[\d+\]|\d+)$/.test(node.textContent.trim()) &&
+        (node.textContent.includes("[") ||
+          node.matches('a[href^="#fn" i]') ||
+          !!node.querySelector("sup"))
+      );
+    }
     function scan(parent: Element) {
       let slots: Slot[] = [];
       function flush() {
@@ -84,7 +106,7 @@ export function editPage(command: Command) {
           slots.push(slot(child));
         } else if (
           child instanceof HTMLElement &&
-          child.matches("code") &&
+          (child.matches("code") || isNote(child)) &&
           eligible(child) &&
           !child.matches('[hidden],[aria-hidden="true"],[contenteditable]') &&
           getComputedStyle(child).display.startsWith("inline")
@@ -118,7 +140,13 @@ export function editPage(command: Command) {
     return {
       status: "ready",
       texts: entries.map((entry) =>
-        entry.slots.map((s) => (s.node instanceof Text ? s.value : null)),
+        entry.slots.map((s) =>
+          s.node instanceof Text
+            ? s.value
+            : s.node.matches("code")
+              ? null
+              : { footnote: true as const },
+        ),
       ),
     } as const;
   }

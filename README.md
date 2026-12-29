@@ -68,11 +68,20 @@ npm run test:chrome
 
 ## 회귀 테스트와 번역 엔진
 
-`npm test`는 TypeScript 검사, 빌드, 응답을 고정한 브라우저 테스트와 번역 세션 테스트를 실행합니다. 두 브라우저 테스트 환경 모두 팝업을 별도 탭으로 열기 때문에 테스트용 복사본에만 localhost와 nix.dev 접근 권한을 줍니다.
+`npm test`는 TypeScript 검사, 빌드, 응답을 고정한 브라우저 테스트와 번역 세션 테스트를 실행합니다. 두 브라우저 테스트 환경 모두 팝업을 별도 탭으로 열기 때문에 테스트용 복사본에만 localhost, nix.dev, foal.neocities.org 접근 권한을 줍니다.
 
 - `src/provider.ts`의 `TranslationProvider`는 언어 쌍 하나에 대한 `translate(text)`와 `destroy()`를 정의합니다.
 - `BrowserTranslationProvider.create()`가 지원 여부를 확인하고 내장 번역기를 생성합니다. `translatePage`가 요청을 캐싱하고 성공과 실패 모두에서 세션을 종료합니다.
 - `tests/mock-provider.ts`의 `MockTranslationProvider`는 응답 함수를 주입받고 요청과 종료 상태를 기록합니다. 배포 번들에는 포함되지 않습니다.
+
+## Foal 각주 회귀 테스트
+
+`npm run test:chrome`은 [Foal 원문](https://foal.neocities.org/post/llm_programming)의 문제 문장을 고정한 예제로 실행합니다. 각주가 ‘개발자’ 뒤에 남고 클릭 시 `#fn1`로 이동하는지, 훈련 기간과 독립적으로 일한다는 내용까지 번역되는지 확인합니다. 원문 복원 후에는 문단 HTML도 비교합니다. 최신 페이지에서 해당 문단 전체를 가져와 테스트하려면 다음 명령을 실행하세요.
+
+```sh
+curl -fsSL https://foal.neocities.org/post/llm_programming -o /tmp/foal.html
+FOAL_HTML=/tmp/foal.html npm run test:chrome
+```
 
 ## Nix 문서 회귀 테스트
 
@@ -89,7 +98,8 @@ NIX_HTML=/tmp/nix-introduction.html npm test
 ## 동작 범위
 
 - 사용자가 실행한 탭의 최상위 문서에서 단순한 인라인 서식(`em`, `strong`, `b`, `i`, `mark`, `a`)과 앞뒤 본문을 문장 단위로 함께 번역합니다. 같은 문자열은 한 번만 요청합니다. 복잡하게 중첩된 서식은 번역 구간을 나눌 수 있습니다.
-- 인라인 `<code>`를 고유 표시로 바꿔 문장 전체를 번역합니다. 예를 들어 `Install Nix using <code>nix-env</code>.`는 `Install Nix using ZXQ1QXZ.`로 전달합니다. 번역 결과가 `ZXQ1QXZ를 사용하여 Nix를 설치하세요.`라면 기존 코드 요소를 문장 맨 앞으로 옮깁니다. 표시가 누락되거나 중복되면 해당 문장을 원문으로 유지합니다.
+- 인라인 `<code>`를 고유 표시로 바꿔 문장 전체를 번역합니다. 예를 들어 `Install Nix using <code>nix-env</code>.`는 `Install Nix using ZXQ1QXZ.`로 전달합니다. 번역 결과가 `ZXQ1QXZ를 사용하여 Nix를 설치하세요.`라면 기존 코드 요소를 문장 맨 앞으로 옮깁니다. 각주 링크와 각주를 감싸는 위첨자도 기존 노드를 유지합니다. 표시가 단어에 붙어 있으면 번역 요청에서 공백으로 분리합니다.
+- 표시가 누락되거나 중복되면 본문의 쉼표 또는 세미콜론에서 한 번 나눠 다시 번역합니다. 영어 → 한국어에서는 180자 이상인 문장의 번역이 원문 길이의 40% 미만일 때도 같은 방식으로 재시도합니다. 길이로 누락을 추정하므로 짧고 정확한 번역도 영향을 받을 수 있습니다. 안전하게 나누지 못하거나 재시도 후에도 검사를 통과하지 못하면 해당 문장 전체를 원문으로 유지합니다.
 - 번역된 문장에서 서식 구절의 위치를 찾습니다. 한 구절의 위치가 불명확하면 인용 부호로 감싸 다시 번역합니다. 위치를 확정하지 못하면 해당 문장은 원문으로 유지합니다.
 - 코드 블록, 편집기, 입력 필드, 번역 제외 영역 등을 건너뜁니다. 기존 요소를 이동하므로 코드 내부의 구문 강조와 이벤트 리스너가 유지됩니다. 번역 길이에 따라 줄바꿈과 화면 좌표는 달라질 수 있습니다.
 - 모든 응답이 성공한 후 원문이 유지된 노드에 적용합니다. 복원하면 원래 노드 순서와 공백이 돌아옵니다. 번역 후 페이지가 수정한 구간은 복원에서 제외합니다. 새로 추가되는 콘텐츠, iframe과 Shadow DOM은 자동으로 번역하지 않습니다.

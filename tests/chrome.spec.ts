@@ -93,3 +93,58 @@ test("real Chrome translates Nix documentation and restores code without a mock"
     await context.close();
   }
 });
+
+test("Chrome keeps the Foal footnote and translates the training clause", async ({}, info) => {
+  test.setTimeout(240_000);
+  const { popup, tab, context } = await launchExtension(info, true);
+  try {
+    const url = "https://foal.neocities.org/post/llm_programming";
+    const html = process.env.FOAL_HTML
+      ? readFileSync(process.env.FOAL_HTML, "utf8").match(
+          /<p>One way companies[\s\S]*?<\/p>/,
+        )?.[0]
+      : '<p>One way companies undermine this kind of organization is by opting to hire interns and junior developers<a id="fn1-back" class="footnote" href="#fn1">[1]</a> whom they can pay less, with the understanding that those employees will potentially need months or years of training in order to work more independently.</p>';
+    if (!html) throw Error("Missing Foal paragraph");
+    await tab.route(url, (route) =>
+      route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: html + '<div id="fn1"></div>',
+      }),
+    );
+    await tab.goto(url);
+    await tab.bringToFront();
+    const paragraph = tab.locator("p");
+    const original = await paragraph.innerHTML();
+    const note = paragraph.locator("#fn1-back");
+    const anchor = await note.elementHandle();
+    await popup.evaluate(() => document.getElementById("translate")!.click());
+    await expect(popup.locator("#translate")).toBeEnabled({ timeout: 180_000 });
+    await expect(popup.getByRole("status")).toContainText("번역했습니다");
+    const rendered = await paragraph.innerHTML();
+    await info.attach("Foal translation", {
+      body: rendered,
+      contentType: "text/plain",
+    });
+    expect(
+      await anchor?.evaluate(
+        (node) => node === document.getElementById("fn1-back"),
+      ),
+    ).toBe(true);
+    await expect(note).toHaveText("[1]");
+    await expect(note).toHaveAttribute("href", "#fn1");
+    await expect(paragraph).not.toContainText(
+      /ZXQ|QXZ|One way companies|months|independently/i,
+    );
+    const text = await paragraph.innerText();
+    expect(text).toMatch(/개발자\s*\[1\]/);
+    expect(text).toMatch(/개월.*년.*(훈련|교육)/);
+    expect(text).toMatch(/독립적|독자적/);
+    await note.click();
+    await expect(tab).toHaveURL(url + "#fn1");
+    await popup.evaluate(() => document.getElementById("restore")!.click());
+    await expect(popup.getByRole("status")).toContainText("복원했습니다");
+    expect(await paragraph.innerHTML()).toBe(original);
+  } finally {
+    await context.close();
+  }
+});
