@@ -366,3 +366,80 @@ test("preserves reference links and superscripts while translating ordinary link
   await click("restore");
   expect(await paragraph.innerHTML()).toBe(original);
 });
+
+test("study settings survive popup reload and inline cards restore a shared text node", async () => {
+  await tab.setContent(
+    '<p>Good morning. See you later.</p><a href="#target">Link</a><div id="target"></div>',
+  );
+  const initial = await tab.locator("body").innerHTML();
+  const text = await tab.evaluateHandle(
+    () => document.querySelector("p")!.firstChild,
+  );
+  await popup.evaluate(() => {
+    Object.defineProperty(Translator, "create", {
+      value: async () => ({
+        translate: async (s: string) =>
+          s === "Good morning."
+            ? "좋은 아침입니다. 잘 잤나요?"
+            : s === "See you later."
+              ? "나중에 만나요."
+              : "링크",
+        destroy() {},
+      }),
+    });
+  });
+  await expect(popup.locator("#study")).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+  await expect(await click()).toContainText("번역했습니다");
+  const panel = tab.locator("[data-yeokja-study]");
+  const paragraph = tab.locator("body > p");
+  await paragraph.click({ position: { x: 130, y: 10 } });
+  await expect(panel).toHaveCount(0);
+  const switchStudy = () =>
+    popup.evaluate(() => document.getElementById("study")!.click());
+  await switchStudy();
+  await expect(popup.locator("#mode")).toBeEnabled();
+  await paragraph.click({ position: { x: 130, y: 10 } });
+  await expect(panel.locator("p").first()).toHaveText("Good morning.");
+  expect(await paragraph.evaluate((p) => p.lastChild?.textContent)).toBe(
+    "나중에 만나요.",
+  );
+  await tab.locator("a").click();
+  await expect(tab).toHaveURL(/#target$/);
+  await expect(panel.locator("p").first()).toHaveText("Good morning.");
+  const pos = await paragraph.evaluate((p) => {
+    const r = document.createRange();
+    r.selectNodeContents(p.lastChild!);
+    const b = r.getBoundingClientRect();
+    return { x: b.left + 10, y: b.top + b.height / 2 };
+  });
+  await tab.mouse.click(pos.x, pos.y);
+  await expect(panel.locator("p").first()).toHaveText("See you later.");
+  await tab.keyboard.press("ArrowLeft");
+  await expect(panel.locator("p").first()).toHaveText("Good morning.");
+  await popup.locator("#mode").selectOption("side");
+  await expect(panel).toHaveAttribute("data-yeokja-study", "side");
+  await expect(panel.locator("p").last()).toHaveText(
+    "좋은 아침입니다. 잘 잤나요?",
+  );
+  await popup.reload();
+  await expect(popup.locator("#mode")).toBeEnabled();
+  await expect(popup.locator("#mode")).toHaveValue("side");
+  await switchStudy();
+  await expect(panel).toHaveCount(0);
+  await expect(popup.locator("#study")).toBeEnabled();
+  await switchStudy();
+  await expect(popup.locator("#mode")).toBeEnabled();
+  await popup.locator("#mode").selectOption("inline");
+  await expect(popup.locator("#mode")).toBeEnabled();
+  await paragraph.click({ position: { x: 12, y: 10 } });
+  await expect(panel).toHaveAttribute("data-yeokja-study", "inline");
+  await expect(await click("restore")).toContainText("복원했습니다");
+  expect(await tab.locator("body").innerHTML()).toBe(initial);
+  expect(
+    await text.evaluate((n) => n === document.querySelector("p")?.firstChild),
+  ).toBe(true);
+  await switchStudy();
+});

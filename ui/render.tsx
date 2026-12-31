@@ -47,6 +47,24 @@ function Popup() {
         </Button>
       </div>
       <Separator />
+      <div className="flex items-center gap-2">
+        <Switch id="study" disabled />
+        <Label htmlFor="study">학습 모드</Label>
+        <div className="ml-auto">
+          <NativeSelect
+            id="mode"
+            aria-label="원문 표시 위치"
+            size="sm"
+            disabled
+          >
+            <option value="inline">문장 아래</option>
+            <option value="side">옆에 보기</option>
+          </NativeSelect>
+        </div>
+      </div>
+      <div className="text-xs text-muted-foreground" id="hint" hidden>
+        번역된 문장을 클릭하면 원문을 볼 수 있습니다.
+      </div>
       <Button variant="ghost" className="w-full" id="options">
         <Settings2 />
         용어집 관리

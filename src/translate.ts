@@ -4,6 +4,15 @@ type Translate = (text: string) => Promise<string>;
 // for opaque code and footnotes whose contents never leave the page.
 export type Translation = (string | { index: number; text?: string })[];
 
+// Prose offsets are local to the first/last text slots. Inline elements
+// between those slots can move, or be opaque, without changing these offsets.
+export type Sentence = {
+  first: number;
+  last: number;
+  original: [number, number];
+  translated: [number, number];
+};
+
 type InputSlot = string | null | { footnote: true };
 
 function spaced(parts: string[], opaque: Set<number>, first: number) {
@@ -184,6 +193,7 @@ async function translateRun(
   language: string,
   translate: Translate,
   checkLength: boolean,
+  sentences: Sentence[],
 ): Promise<Translation> {
   const opaque = new Set<number>();
   const slots = input.map((value, index) => {
@@ -205,10 +215,9 @@ async function translateRun(
   if (collision) return output;
   // Treat line wraps as spaces for segmentation while retaining source offsets.
   const text = slots.join("").replace(/[\r\n]/g, " ");
-  const segments =
-    slots.length === 1 && (!checkLength || text.length < 180)
-      ? [{ index: 0, segment: text }]
-      : new Intl.Segmenter(language, { granularity: "sentence" }).segment(text);
+  const segments = new Intl.Segmenter(language, {
+    granularity: "sentence",
+  }).segment(text);
   let first = 0,
     start = 0,
     offset = 0;
@@ -233,6 +242,7 @@ async function translateRun(
       translate,
       checkLength,
     );
+    const before = (output[first] as string).length;
     translated.parts.forEach((value, i) => {
       if (i % 2 === 0) {
         output[first + i] += value;
@@ -244,6 +254,14 @@ async function translateRun(
         };
       }
     });
+    if (translated.parts.some((part, i) => part !== parts[i])) {
+      sentences.push({
+        first,
+        last,
+        original: [start - ranges[first]!.start, end - ranges[last]!.start],
+        translated: [before, (output[last] as string).length],
+      });
+    }
     first = last;
     start = end;
   }
@@ -257,6 +275,7 @@ export async function translatePage(
   language: string,
   onProgress?: (current: number, total: number) => void,
   targetLanguage?: string,
+  sentenceMap?: Sentence[][],
 ): Promise<Translation[]> {
   const cache = new Map<string, string>();
   async function translate(text: string) {
@@ -269,14 +288,17 @@ export async function translatePage(
     const translations: Translation[] = [];
     for (const run of runs) {
       onProgress?.(translations.length + 1, runs.length);
+      const sentences: Sentence[] = [];
       translations.push(
         await translateRun(
           run,
           language,
           translate,
           language === "en" && targetLanguage === "ko",
+          sentences,
         ),
       );
+      sentenceMap?.push(sentences);
     }
     return translations;
   } finally {

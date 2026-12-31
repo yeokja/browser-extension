@@ -4,7 +4,8 @@ import {
   languages,
   loadSettings,
 } from "./glossary";
-import { translatePage } from "./translate";
+import { configureStudy, type StudyMode } from "./study";
+import { translatePage, type Sentence } from "./translate";
 import { BrowserTranslationProvider } from "./browser-provider";
 import { editPage, type Command } from "./content";
 
@@ -18,6 +19,59 @@ for (const [code, label] of Object.entries(languages)) {
   target.add(new Option(label, code));
 }
 target.value = "ko";
+
+const study = document.querySelector<HTMLButtonElement>("#study")!;
+const mode = document.querySelector<HTMLSelectElement>("#mode")!;
+let enabled = false;
+function updateControls() {
+  study.dataset.state = enabled ? "checked" : "unchecked";
+  study.setAttribute("aria-checked", String(enabled));
+  study.querySelector("span")!.dataset.state = study.dataset.state;
+  mode.disabled = !enabled;
+  document.querySelector<HTMLElement>("#hint")!.hidden = !enabled;
+}
+const ready = chrome.storage.local.get("study").then(({ study: pref }) => {
+  if (pref && typeof pref === "object") {
+    enabled = "enabled" in pref && pref.enabled === true;
+    mode.value = "mode" in pref && pref.mode === "side" ? "side" : "inline";
+  }
+  updateControls();
+  study.disabled = false;
+});
+async function configure(tabId: number) {
+  const layout: StudyMode = enabled
+    ? mode.value === "side"
+      ? "side"
+      : "inline"
+    : "off";
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    func: configureStudy,
+    args: [layout],
+  });
+}
+async function changeStudy() {
+  updateControls();
+  study.disabled = mode.disabled = true;
+  try {
+    await chrome.storage.local.set({ study: { enabled, mode: mode.value } });
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
+    });
+    if (tab?.id !== undefined) await configure(tab.id);
+  } catch {
+    status.textContent = "이 탭에 학습 모드를 적용할 수 없습니다.";
+  } finally {
+    study.disabled = false;
+    updateControls();
+  }
+}
+study.onclick = () => {
+  enabled = !enabled;
+  return changeStudy();
+};
+mode.onchange = changeStudy;
 
 async function run(undo: boolean) {
   const options = {
@@ -63,6 +117,7 @@ async function run(undo: boolean) {
         : "번역기 준비 중…";
     },
   );
+  const sentences: Sentence[][] = [];
   const translations = await translatePage(
     terms.length ? new GlossaryTranslationProvider(provider, terms) : provider,
     page.texts,
@@ -71,8 +126,20 @@ async function run(undo: boolean) {
       status.textContent = `번역 중 ${current} / ${total} · 창을 열어 두세요.`;
     },
     options.targetLanguage,
+    sentences,
   );
-  const result = await send({ action: "apply", id, translations });
+  const result = await send({
+    action: "apply",
+    id,
+    translations,
+    sentences,
+    languages: [
+      languages[options.sourceLanguage]!,
+      languages[options.targetLanguage]!,
+    ],
+  });
+  if (enabled && result.status === "done" && result.count)
+    await configure(tabId);
   return result.status === "done"
     ? `${result.count}개 텍스트를 번역했습니다.`
     : "페이지가 변경되었습니다. 다시 시도하세요.";
@@ -82,6 +149,7 @@ async function execute(undo: boolean) {
   const controls = [translate, restore, source, target];
   controls.forEach((control) => (control.disabled = true));
   try {
+    await ready;
     status.textContent = await run(undo);
   } catch (error) {
     status.textContent =

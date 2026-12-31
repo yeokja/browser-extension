@@ -1,13 +1,23 @@
-import type { Translation } from "./translate";
+import type { Translation, Sentence } from "./translate";
 
-type Slot = {
+export type Slot = {
   node: Text | HTMLElement;
   anchor: ChildNode;
   value: string;
   present: boolean;
 };
-type Entry = { parent: Element; slots: Slot[]; translated?: Slot[] };
-type Session = { id: string; entries: Entry[] };
+type Entry = {
+  parent: Element;
+  slots: Slot[];
+  translated?: Slot[];
+  sentences?: Sentence[];
+};
+type Session = {
+  id: string;
+  entries: Entry[];
+  languages?: [string, string];
+  study?: { dispose: () => void; index: () => number };
+};
 declare global {
   interface Window {
     yeokjaSession?: Session;
@@ -16,7 +26,13 @@ declare global {
 
 export type Command =
   | { action: "scan"; id: string }
-  | { action: "apply"; id: string; translations: Translation[] }
+  | {
+      action: "apply";
+      id: string;
+      translations: Translation[];
+      sentences: Sentence[][];
+      languages: [string, string];
+    }
   | { action: "restore" };
 
 // Chrome serializes this function into the tab's isolated world.
@@ -189,6 +205,7 @@ export function editPage(command: Command) {
     return true;
   }
   if (command.action === "restore") {
+    session?.study?.dispose();
     let count = 0;
     for (const { parent, slots, translated } of session?.entries ?? []) {
       if (translated && render(parent, translated, slots)) count++;
@@ -231,9 +248,11 @@ export function editPage(command: Command) {
       return;
     if (render(parent, slots, after)) {
       entry.translated = after;
+      entry.sentences = command.sentences[index];
       changed.push(entry);
     }
   });
+  session.languages = command.languages;
   session.entries = changed;
   return { status: "done", count: changed.length } as const;
 }
